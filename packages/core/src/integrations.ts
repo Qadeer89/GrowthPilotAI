@@ -18,6 +18,11 @@ import {
   publishXPost,
   publishXVideoPost,
   publishLinkedInVideoPost,
+  buildYouTubeAuthorizationUrl,
+  exchangeYouTubeCode,
+  refreshYouTubeAccessToken,
+  fetchYouTubeChannel,
+  publishYouTubeVideo,
 } from "@growthpilot/integrations";
 import { requireMembership, requirePermission } from "./rbac";
 import { PERMISSIONS } from "./permissions";
@@ -40,6 +45,76 @@ export function getXAuthorizationUrl(state: string, codeChallenge: string): stri
 
 export function getInstagramAuthorizationUrl(state: string): string {
   return buildInstagramAuthorizationUrl(state);
+}
+
+export function getYouTubeAuthorizationUrl(state: string): string {
+  return buildYouTubeAuthorizationUrl(state);
+}
+
+// Access tokens expire in ~1hr; uploads need a refresh token stored up
+// front (same requirement as Google Ads -- same Google OAuth family).
+export async function connectYouTubeAccount(input: {
+  organizationId: string;
+  actorUserId: string;
+  code: string;
+}) {
+  await requirePermission(input.organizationId, input.actorUserId, PERMISSIONS.ORG_MANAGE_INTEGRATIONS);
+
+  const token = await exchangeYouTubeCode(input.code);
+  if (!token.refreshToken) {
+    throw new ConflictError(
+      "Google did not return a refresh token. Disconnect this app's access at myaccount.google.com/permissions and try connecting again.",
+    );
+  }
+
+  const channel = await fetchYouTubeChannel(token.accessToken);
+
+  const account = await prisma.connectedAccount.upsert({
+    where: {
+      organizationId_provider_providerAccountId: {
+        organizationId: input.organizationId,
+        provider: "youtube",
+        providerAccountId: channel.channelId,
+      },
+    },
+    create: {
+      organizationId: input.organizationId,
+      provider: "youtube",
+      providerAccountId: channel.channelId,
+      displayName: channel.title,
+      status: "connected",
+      connectedByUserId: input.actorUserId,
+    },
+    update: { status: "connected", displayName: channel.title },
+  });
+
+  const expiresAt = new Date(Date.now() + token.expiresInSeconds * 1000);
+  await prisma.oAuthToken.upsert({
+    where: { connectedAccountId: account.id },
+    create: {
+      connectedAccountId: account.id,
+      accessTokenEncrypted: encryptSecret(token.accessToken),
+      refreshTokenEncrypted: encryptSecret(token.refreshToken),
+      scope: "https://www.googleapis.com/auth/youtube.upload",
+      expiresAt,
+    },
+    update: {
+      accessTokenEncrypted: encryptSecret(token.accessToken),
+      refreshTokenEncrypted: encryptSecret(token.refreshToken),
+      expiresAt,
+    },
+  });
+
+  await writeAuditLog({
+    organizationId: input.organizationId,
+    actorUserId: input.actorUserId,
+    action: "integration.connected",
+    targetType: "ConnectedAccount",
+    targetId: account.id,
+    metadata: { provider: "youtube", channelId: channel.channelId },
+  });
+
+  return account;
 }
 
 // A Facebook user can manage multiple Pages; each Page becomes its own
@@ -410,8 +485,9 @@ export async function publishSocialPost(input: {
 }
 
 async function doPublishVideo(
-  account: { provider: string; providerAccountId: string; displayName: string | null },
+  account: { id: string; provider: string; providerAccountId: string; displayName: string | null },
   accessTokenEncrypted: string,
+  refreshTokenEncrypted: string | null,
   fileBuffer: Buffer,
   mimeType: string,
   description: string | undefined,
@@ -421,6 +497,31 @@ async function doPublishVideo(
   const accessToken = decryptSecret(accessTokenEncrypted);
 
   switch (account.provider) {
+    case "youtube": {
+      // YouTube access tokens expire in ~1hr; always refresh right before
+      // uploading rather than trusting a cached token that may be stale by
+      // the time a (possibly slow) upload actually runs.
+      if (!refreshTokenEncrypted) {
+        throw new Error("This YouTube account has no stored refresh token; reconnect it.");
+      }
+      const refreshed = await refreshYouTubeAccessToken(decryptSecret(refreshTokenEncrypted));
+      await prisma.oAuthToken.update({
+        where: { connectedAccountId: account.id },
+        data: {
+          accessTokenEncrypted: encryptSecret(refreshed.accessToken),
+          expiresAt: new Date(Date.now() + refreshed.expiresInSeconds * 1000),
+        },
+      });
+      const title = (description ?? "GrowthPilot AI video").slice(0, 95);
+      const result = await publishYouTubeVideo({
+        accessToken: refreshed.accessToken,
+        fileBuffer,
+        mimeType,
+        title,
+        description: description ?? "",
+      });
+      return { postUrn: result.videoId, postUrl: result.videoUrl };
+    }
     case "facebook": {
       const result = await publishFacebookPageVideo({
         pageId: account.providerAccountId,
@@ -526,6 +627,7 @@ export async function publishSocialVideo(input: {
       const result = await doPublishVideo(
         account,
         account.oauthToken.accessTokenEncrypted,
+        account.oauthToken.refreshTokenEncrypted,
         input.fileBuffer,
         input.mimeType,
         input.description,
