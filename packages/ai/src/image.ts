@@ -1,11 +1,15 @@
 import { getOpenAiClient } from "./client";
 
-// gpt-image-1 (full, not -mini) for noticeably more photorealistic,
-// professional-looking marketing visuals -- costs ~10x gpt-image-1-mini,
-// a deliberate tradeoff confirmed with the business owner. Requires the
-// OpenAI org to be identity-verified (done 2026-11-23); if this ever starts
-// failing with "model does not exist" again, that verification has lapsed.
-const IMAGE_MODEL = "gpt-image-1";
+// gpt-image-1 (full) kept failing images.generate with "model does not
+// exist" (confirmed 2026-12-01: GET /v1/models/gpt-image-1 returns 200 --
+// the model is listed -- but POST /v1/images/generations with that model
+// still 400s, while the same request with gpt-image-1-mini succeeds). That
+// points at the org's image-generation verification not actually being
+// live for this API key/project, separate from general model listing.
+// Falling back to gpt-image-1-mini so image generation works today; switch
+// back to "gpt-image-1" once a real generation call with it succeeds from
+// the OpenAI dashboard's own playground.
+const IMAGE_MODEL = "gpt-image-1-mini";
 const IMAGE_SIZE = "1024x1024";
 const IMAGE_QUALITY = "high";
 
@@ -14,7 +18,7 @@ const IMAGE_QUALITY = "high";
 // here so callers can record *something* into usage/cost tracking rather
 // than nothing — it is explicitly an estimate, never a provider-confirmed
 // billed amount.
-const ESTIMATED_COST_USD = 0.08;
+const ESTIMATED_COST_USD = 0.01;
 
 export type GeneratedImage = {
   base64: string;
