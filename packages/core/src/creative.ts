@@ -333,11 +333,19 @@ export async function listVideoProjects(organizationId: string, actorUserId: str
 
   const projects = await prisma.videoProject.findMany({
     where: { organizationId },
-    include: { scenes: { orderBy: { order: "asc" } } },
+    include: {
+      scenes: { orderBy: { order: "asc" } },
+      socialPosts: { where: { status: "published" }, select: { provider: true } },
+    },
     orderBy: { createdAt: "desc" },
   });
 
-  return Promise.all(projects.map((p) => attachAssets(p)));
+  return Promise.all(
+    projects.map(async (p) => ({
+      ...(await attachAssets(p)),
+      publishedProviders: [...new Set(p.socialPosts.map((post) => post.provider))],
+    })),
+  );
 }
 
 export async function getCreativeAssetFile(organizationId: string, assetId: string, actorUserId: string) {

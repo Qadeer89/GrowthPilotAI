@@ -28,6 +28,7 @@ type Project = {
   createdAt: Date;
   scenes: Scene[];
   finalVideoAsset: Asset;
+  publishedProviders: string[];
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -52,6 +53,7 @@ export function VideoProjectCard({ project }: { project: Project }) {
   const canGenerateAssets = project.status === "storyboard" || project.status === "failed";
   const canRender = project.status === "captions";
   const canPublish = project.status === "rendered";
+  const alreadyPublished = project.publishedProviders.length > 0;
 
   return (
     <div className="gp-card p-4">
@@ -106,6 +108,12 @@ export function VideoProjectCard({ project }: { project: Project }) {
         </div>
       )}
 
+      {alreadyPublished && (
+        <p className="mt-3 text-sm text-[var(--color-success)]">
+          Published to {project.publishedProviders.join(", ")}.
+        </p>
+      )}
+
       <div className="mt-4 flex gap-2">
         {canGenerateAssets && (
           <form action={generateAssetsAction}>
@@ -127,7 +135,7 @@ export function VideoProjectCard({ project }: { project: Project }) {
           <form action={publishVideoAction}>
             <input type="hidden" name="videoProjectId" value={project.id} />
             <button className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500">
-              Publish to connected accounts
+              {alreadyPublished ? "Publish to any new/failed accounts" : "Publish to connected accounts"}
             </button>
           </form>
         )}
