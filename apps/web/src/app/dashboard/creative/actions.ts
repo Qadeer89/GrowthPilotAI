@@ -127,6 +127,10 @@ export async function publishVideoAction(formData: FormData) {
 
   const published = results.filter((r) => r.status === "published").length;
   const failed = results.filter((r) => r.status === "failed").length;
-  const details = encodeURIComponent(JSON.stringify(results));
-  redirect(`/dashboard/creative?published=${published}&failed=${failed}&details=${details}`);
+  // Per-provider results are already persisted on the SocialPost rows
+  // publishVideoProject just wrote -- the page re-reads them by
+  // videoProjectId instead of carrying the full result list (which can
+  // include long failure messages) in the URL's query string, where it can
+  // exceed the browser/proxy URL length limit and crash the page on load.
+  redirect(`/dashboard/creative?published=${published}&failed=${failed}&project=${videoProjectId}`);
 }

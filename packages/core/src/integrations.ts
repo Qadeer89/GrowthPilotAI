@@ -607,3 +607,29 @@ export async function listSocialPosts(organizationId: string, actorUserId: strin
     orderBy: { createdAt: "desc" },
   });
 }
+
+/**
+ * Per-provider publish outcomes for one video, read back from the SocialPost
+ * rows publishSocialVideo already wrote -- used instead of threading the
+ * full result list through a redirect URL's query string, which can exceed
+ * the browser/proxy URL length limit once there are several providers or a
+ * long failure message and crash the page on load.
+ */
+export async function getSocialPostResultsForVideo(
+  organizationId: string,
+  videoProjectId: string,
+  actorUserId: string,
+) {
+  await requireMembership(organizationId, actorUserId);
+  const posts = await prisma.socialPost.findMany({
+    where: { organizationId, videoProjectId },
+    include: { connectedAccount: true },
+    orderBy: { createdAt: "desc" },
+  });
+  return posts.map((p) => ({
+    provider: p.provider,
+    account: p.connectedAccount?.displayName ?? p.connectedAccount?.providerAccountId ?? "unknown",
+    status: p.status as "published" | "failed" | "publishing" | "queued",
+    reason: p.failureReason,
+  }));
+}

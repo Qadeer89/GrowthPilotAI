@@ -1,26 +1,20 @@
 import Link from "next/link";
 import { auth } from "@/lib/auth";
-import { getPrimaryOrganizationForUser, listBrands, listVideoProjects } from "@growthpilot/core";
+import {
+  getPrimaryOrganizationForUser,
+  getSocialPostResultsForVideo,
+  listBrands,
+  listVideoProjects,
+} from "@growthpilot/core";
 import { NewVideoForm } from "./NewVideoForm";
 import { VideoProjectCard } from "./VideoProjectCard";
-
-type PublishDetail = { provider: string; account: string; status: "published" | "failed"; reason?: string };
 
 export default async function CreativePage({
   searchParams,
 }: {
-  searchParams: Promise<{ published?: string; failed?: string; details?: string }>;
+  searchParams: Promise<{ published?: string; failed?: string; project?: string }>;
 }) {
-  const { published, failed, details } = await searchParams;
-  let publishDetails: PublishDetail[] = [];
-  if (details) {
-    try {
-      publishDetails = JSON.parse(decodeURIComponent(details));
-    } catch {
-      publishDetails = [];
-    }
-  }
-  const failedDetails = publishDetails.filter((d) => d.status === "failed");
+  const { published, failed, project: publishedProjectId } = await searchParams;
   const session = await auth();
   const context = await getPrimaryOrganizationForUser(session!.user.id);
   const organizationId = context!.organization.id;
@@ -43,6 +37,13 @@ export default async function CreativePage({
   }
 
   const projects = await listVideoProjects(organizationId, session!.user.id);
+
+  const failedDetails =
+    publishedProjectId && Number(failed) > 0
+      ? (await getSocialPostResultsForVideo(organizationId, publishedProjectId, session!.user.id)).filter(
+          (d) => d.status === "failed",
+        )
+      : [];
 
   return (
     <div>
