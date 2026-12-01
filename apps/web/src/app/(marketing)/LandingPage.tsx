@@ -31,9 +31,10 @@ const FEATURES = [
   { title: "Paid Advertising", desc: "Create and manage Google Ads campaigns from inside GrowthPilot." },
   { title: "Analytics & Recommendations", desc: "See performance across your connected channels and what to focus on next." },
   { title: "Team & Permissions", desc: "Invite teammates and control access with role-based permissions." },
+  { title: "Usage & Billing", desc: "See your current plan and billing history. Free today — paid plans are coming once pricing is finalized." },
 ];
 
-const COMING_SOON = ["Campaign Calendar", "Automation Rules", "Integrations", "Usage & Billing"];
+const COMING_SOON = ["Campaign Calendar", "Automation Rules", "Integrations"];
 
 const AUDIENCES = [
   { title: "Small businesses", desc: "Run strategy, content, and publishing from one workspace instead of juggling separate tools." },
@@ -51,7 +52,7 @@ const FAQ = [
   { q: "Can I run paid ads from GrowthPilot?", a: "Yes, Google Ads campaigns can be created and managed from the Paid Advertising module." },
   { q: "Can I manage leads here too?", a: "Yes — leads captured from your landing pages land in the built-in Leads & CRM pipeline." },
   { q: "Can I invite my team?", a: "Yes, Team & Permissions lets you invite teammates with role-based access." },
-  { q: "What's not available yet?", a: "Campaign Calendar, Automation Rules, third-party Integrations, and self-serve Usage & Billing are still coming — everything else on this page is live today." },
+  { q: "What's not available yet?", a: "Campaign Calendar, Automation Rules, and third-party Integrations are still coming — everything else on this page is live today." },
   { q: "What does it cost?", a: "Pricing is still being finalized. Start free today and we'll let you know before anything changes." },
 ];
 
