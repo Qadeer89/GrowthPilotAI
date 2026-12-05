@@ -6,7 +6,11 @@ import { getOpenAiClient } from "./client";
 // with a real POST /v1/images/generations call using these same params.
 const IMAGE_MODEL = "gpt-image-2";
 const IMAGE_SIZE = "1024x1024";
-const IMAGE_QUALITY = "high";
+// "high" costs noticeably more per image (output is billed per image
+// token, and "high" uses far more tokens than "medium"); switched to
+// "medium" after cost showed up faster than expected in the OpenAI
+// dashboard (2026-12-05) -- still good enough for marketing video scenes.
+const IMAGE_QUALITY = "medium";
 
 // OpenAI's image API doesn't return a per-call cost. This is a static
 // estimate from published per-image pricing at this size/quality tier, kept
