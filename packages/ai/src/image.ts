@@ -1,15 +1,10 @@
 import { getOpenAiClient } from "./client";
 
-// gpt-image-1 (full) kept failing images.generate with "model does not
-// exist" (confirmed 2026-12-01: GET /v1/models/gpt-image-1 returns 200 --
-// the model is listed -- but POST /v1/images/generations with that model
-// still 400s, while the same request with gpt-image-1-mini succeeds). That
-// points at the org's image-generation verification not actually being
-// live for this API key/project, separate from general model listing.
-// Falling back to gpt-image-1-mini so image generation works today; switch
-// back to "gpt-image-1" once a real generation call with it succeeds from
-// the OpenAI dashboard's own playground.
-const IMAGE_MODEL = "gpt-image-1-mini";
+// gpt-image-1-mini was retired from this account (confirmed 2026-12-05:
+// GET /v1/models no longer lists any gpt-image-1* model; the account now
+// only has the gpt-image-2 family). Moved to gpt-image-2, confirmed working
+// with a real POST /v1/images/generations call using these same params.
+const IMAGE_MODEL = "gpt-image-2";
 const IMAGE_SIZE = "1024x1024";
 const IMAGE_QUALITY = "high";
 
