@@ -136,89 +136,101 @@ export async function generateVideoAssets(input: {
   await requirePermission(input.organizationId, input.actorUserId, PERMISSIONS.CREATIVE_MANAGE);
 
   const project = await loadVideoProject(input.organizationId, input.videoProjectId);
-  let anyFailed = false;
 
-  for (const scene of project.scenes) {
-    const existingImage = scene.imageAssetId
-      ? await prisma.creativeAsset.findUnique({ where: { id: scene.imageAssetId } })
-      : null;
-    if (existingImage?.status !== "completed") {
-      try {
-        const image = await generateImage(scene.visualPrompt);
-        const storageKey = await writeAssetFile(input.organizationId, "png", Buffer.from(image.base64, "base64"));
-        const asset = await prisma.creativeAsset.create({
-          data: {
-            organizationId: input.organizationId,
-            workspaceId: project.workspaceId,
-            assetType: "image",
-            provider: "openai",
-            model: image.model,
-            status: "completed",
-            storageKey,
-            mimeType: "image/png",
-            estimatedCostUsd: image.estimatedCostUsd,
-            createdByUserId: input.actorUserId,
-          },
-        });
-        await prisma.videoScene.update({ where: { id: scene.id }, data: { imageAssetId: asset.id } });
-      } catch (err) {
-        const asset = await prisma.creativeAsset.create({
-          data: {
-            organizationId: input.organizationId,
-            workspaceId: project.workspaceId,
-            assetType: "image",
-            provider: "openai",
-            model: "gpt-image-1",
-            status: "failed",
-            failureReason: errorMessage(err),
-            createdByUserId: input.actorUserId,
-          },
-        });
-        await prisma.videoScene.update({ where: { id: scene.id }, data: { imageAssetId: asset.id } });
-        anyFailed = true;
-      }
-    }
+  // Image/audio generation for one scene can take 30-60+s each at this
+  // quality tier -- running all scenes sequentially in one request risks
+  // the reverse proxy's read timeout cutting the request off partway
+  // through (observed: only ~1 scene completing per click on a 5-scene
+  // project). Running scenes concurrently bounds the request's wall-clock
+  // time to the slowest single scene instead of the sum of all of them.
+  const results = await Promise.all(
+    project.scenes.map(async (scene) => {
+      let sceneFailed = false;
 
-    const existingAudio = scene.audioAssetId
-      ? await prisma.creativeAsset.findUnique({ where: { id: scene.audioAssetId } })
-      : null;
-    if (existingAudio?.status !== "completed") {
-      try {
-        const speech = await generateSpeech(scene.narration);
-        const storageKey = await writeAssetFile(input.organizationId, "mp3", Buffer.from(speech.base64, "base64"));
-        const asset = await prisma.creativeAsset.create({
-          data: {
-            organizationId: input.organizationId,
-            workspaceId: project.workspaceId,
-            assetType: "audio",
-            provider: "openai",
-            model: speech.model,
-            status: "completed",
-            storageKey,
-            mimeType: "audio/mpeg",
-            estimatedCostUsd: speech.estimatedCostUsd,
-            createdByUserId: input.actorUserId,
-          },
-        });
-        await prisma.videoScene.update({ where: { id: scene.id }, data: { audioAssetId: asset.id } });
-      } catch (err) {
-        const asset = await prisma.creativeAsset.create({
-          data: {
-            organizationId: input.organizationId,
-            workspaceId: project.workspaceId,
-            assetType: "audio",
-            provider: "openai",
-            model: "tts-1",
-            status: "failed",
-            failureReason: errorMessage(err),
-            createdByUserId: input.actorUserId,
-          },
-        });
-        await prisma.videoScene.update({ where: { id: scene.id }, data: { audioAssetId: asset.id } });
-        anyFailed = true;
+      const existingImage = scene.imageAssetId
+        ? await prisma.creativeAsset.findUnique({ where: { id: scene.imageAssetId } })
+        : null;
+      if (existingImage?.status !== "completed") {
+        try {
+          const image = await generateImage(scene.visualPrompt);
+          const storageKey = await writeAssetFile(input.organizationId, "png", Buffer.from(image.base64, "base64"));
+          const asset = await prisma.creativeAsset.create({
+            data: {
+              organizationId: input.organizationId,
+              workspaceId: project.workspaceId,
+              assetType: "image",
+              provider: "openai",
+              model: image.model,
+              status: "completed",
+              storageKey,
+              mimeType: "image/png",
+              estimatedCostUsd: image.estimatedCostUsd,
+              createdByUserId: input.actorUserId,
+            },
+          });
+          await prisma.videoScene.update({ where: { id: scene.id }, data: { imageAssetId: asset.id } });
+        } catch (err) {
+          const asset = await prisma.creativeAsset.create({
+            data: {
+              organizationId: input.organizationId,
+              workspaceId: project.workspaceId,
+              assetType: "image",
+              provider: "openai",
+              model: "gpt-image-2",
+              status: "failed",
+              failureReason: errorMessage(err),
+              createdByUserId: input.actorUserId,
+            },
+          });
+          await prisma.videoScene.update({ where: { id: scene.id }, data: { imageAssetId: asset.id } });
+          sceneFailed = true;
+        }
       }
-    }
-  }
+
+      const existingAudio = scene.audioAssetId
+        ? await prisma.creativeAsset.findUnique({ where: { id: scene.audioAssetId } })
+        : null;
+      if (existingAudio?.status !== "completed") {
+        try {
+          const speech = await generateSpeech(scene.narration);
+          const storageKey = await writeAssetFile(input.organizationId, "mp3", Buffer.from(speech.base64, "base64"));
+          const asset = await prisma.creativeAsset.create({
+            data: {
+              organizationId: input.organizationId,
+              workspaceId: project.workspaceId,
+              assetType: "audio",
+              provider: "openai",
+              model: speech.model,
+              status: "completed",
+              storageKey,
+              mimeType: "audio/mpeg",
+              estimatedCostUsd: speech.estimatedCostUsd,
+              createdByUserId: input.actorUserId,
+            },
+          });
+          await prisma.videoScene.update({ where: { id: scene.id }, data: { audioAssetId: asset.id } });
+        } catch (err) {
+          const asset = await prisma.creativeAsset.create({
+            data: {
+              organizationId: input.organizationId,
+              workspaceId: project.workspaceId,
+              assetType: "audio",
+              provider: "openai",
+              model: "tts-1",
+              status: "failed",
+              failureReason: errorMessage(err),
+              createdByUserId: input.actorUserId,
+            },
+          });
+          await prisma.videoScene.update({ where: { id: scene.id }, data: { audioAssetId: asset.id } });
+          sceneFailed = true;
+        }
+      }
+
+      return sceneFailed;
+    }),
+  );
+  const anyFailed = results.some(Boolean);
 
   const updated = await prisma.videoProject.update({
     where: { id: project.id },
