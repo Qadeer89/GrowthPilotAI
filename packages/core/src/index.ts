@@ -20,6 +20,7 @@ export * from "./leads";
 export * from "./prospects";
 export * from "./safe-fetch";
 export * from "./prospect-research";
+export * from "./prospect-audit";
 export * from "./ads";
 export * from "./agent";
 export * from "./analytics";

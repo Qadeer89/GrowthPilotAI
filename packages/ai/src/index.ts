@@ -9,3 +9,4 @@ export * from "./video";
 export * from "./video-topics";
 export * from "./agent-planner";
 export * from "./analyst";
+export * from "./prospect-audit";

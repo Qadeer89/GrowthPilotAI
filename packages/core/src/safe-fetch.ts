@@ -83,38 +83,57 @@ function isPrivateOrReservedIp(ip: string): boolean {
 
 const BLOCKED_HOSTNAME_SUFFIXES = [".localhost", ".local", ".internal"];
 
+type LookupAllCallback = (err: NodeJS.ErrnoException | null, addresses: { address: string; family: number }[]) => void;
+type LookupOneCallback = (err: NodeJS.ErrnoException | null, address: string, family: number) => void;
+
+/**
+ * Node 18.3+/20+ enables `autoSelectFamily` (Happy Eyeballs) by default, which
+ * calls a custom http(s) Agent `lookup` with `{ all: true }` and expects the
+ * callback to return the full `{address, family}[]` array rather than a
+ * single address -- calling back with a single address under `all: true`
+ * breaks the connection with an opaque "Invalid IP address: undefined"
+ * downstream. Both call shapes must be handled correctly.
+ */
 function validatingLookup(
   hostname: string,
-  options: dns.LookupAllOptions | dns.LookupOneOptions | ((err: NodeJS.ErrnoException | null, address: string, family: number) => void),
-  callback?: (err: NodeJS.ErrnoException | null, address: string, family: number) => void,
+  options: (dns.LookupAllOptions & { all: true }) | dns.LookupOneOptions | LookupAllCallback | LookupOneCallback,
+  callback?: LookupAllCallback | LookupOneCallback,
 ): void {
-  const cb = typeof options === "function" ? options : callback!;
+  const wantsAll = typeof options === "object" && options !== null && "all" in options && options.all === true;
+  const cb = (typeof options === "function" ? options : callback!) as LookupAllCallback | LookupOneCallback;
+
+  const fail = (message: string, code: string) => {
+    const err = Object.assign(new Error(message), { code });
+    if (wantsAll) (cb as LookupAllCallback)(err, []);
+    else (cb as LookupOneCallback)(err, "", 4);
+  };
 
   if (hostname === "localhost" || BLOCKED_HOSTNAME_SUFFIXES.some((suffix) => hostname.toLowerCase().endsWith(suffix))) {
-    cb(Object.assign(new Error("Blocked internal hostname"), { code: "EBLOCKED" }), "", 4);
+    fail("Blocked internal hostname", "EBLOCKED");
     return;
   }
 
   dns.lookup(hostname, { all: true }, (err, addresses) => {
     if (err) {
-      cb(err, "", 4);
+      fail(err.message, err.code ?? "ELOOKUP");
       return;
     }
     if (addresses.length === 0) {
-      cb(Object.assign(new Error("DNS resolution returned no addresses"), { code: "EBLOCKED" }), "", 4);
+      fail("DNS resolution returned no addresses", "EBLOCKED");
       return;
     }
     const blocked = addresses.find((a) => isPrivateOrReservedIp(a.address));
     if (blocked) {
-      cb(
-        Object.assign(new Error(`Blocked private/reserved IP address: ${blocked.address}`), { code: "EBLOCKED" }),
-        "",
-        4,
-      );
+      fail(`Blocked private/reserved IP address: ${blocked.address}`, "EBLOCKED");
       return;
     }
-    const chosen = addresses[0];
-    cb(null, chosen.address, chosen.family);
+
+    if (wantsAll) {
+      (cb as LookupAllCallback)(null, addresses);
+    } else {
+      const chosen = addresses[0];
+      (cb as LookupOneCallback)(null, chosen.address, chosen.family);
+    }
   });
 }
 
