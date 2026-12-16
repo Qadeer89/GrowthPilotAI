@@ -128,6 +128,87 @@ export async function generateAndSaveVideoScript(input: {
   return attachAssets(project);
 }
 
+const VIDEO_EXTENSION_BY_MIME: Record<string, string> = {
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/webm": "webm",
+  "video/x-matroska": "mkv",
+  "video/x-msvideo": "avi",
+};
+
+/**
+ * Creates a VideoProject from a video the user uploaded directly, rather
+ * than one generated through the script -> assets -> render pipeline.
+ * Goes straight to status "rendered" with finalVideoAssetId already set,
+ * since there's nothing left to generate -- this lets publishVideoProject
+ * publish it through the exact same per-provider logic as an AI-rendered
+ * video, with no separate publish path to maintain.
+ */
+export async function createUploadedVideoProject(input: {
+  organizationId: string;
+  brandId: string;
+  topic: string;
+  actorUserId: string;
+  fileBuffer: Buffer;
+  mimeType: string;
+}) {
+  await requirePermission(input.organizationId, input.actorUserId, PERMISSIONS.CREATIVE_MANAGE);
+
+  // Uploaded videos still occupy a VideoProject row and count against the
+  // same plan-tier cap as AI-generated ones -- there's only one "how many
+  // video projects this month" limit, not a separate one per origin.
+  const periodStart = new Date();
+  periodStart.setDate(1);
+  periodStart.setHours(0, 0, 0, 0);
+  const videoProjectsThisMonth = await prisma.videoProject.count({
+    where: { organizationId: input.organizationId, createdAt: { gte: periodStart } },
+  });
+  await enforceUsageLimit(input.organizationId, "monthlyVideoProjects", videoProjectsThisMonth);
+
+  const brand = await loadBrand(input.organizationId, input.brandId);
+
+  const extension = VIDEO_EXTENSION_BY_MIME[input.mimeType] ?? "mp4";
+  const storageKey = await writeAssetFile(input.organizationId, extension, input.fileBuffer);
+  const videoAsset = await prisma.creativeAsset.create({
+    data: {
+      organizationId: input.organizationId,
+      workspaceId: brand.workspaceId,
+      assetType: "video",
+      provider: "upload",
+      model: "manual-upload",
+      status: "completed",
+      storageKey,
+      mimeType: input.mimeType,
+      estimatedCostUsd: 0,
+      createdByUserId: input.actorUserId,
+    },
+  });
+
+  const project = await prisma.videoProject.create({
+    data: {
+      organizationId: input.organizationId,
+      workspaceId: brand.workspaceId,
+      brandId: input.brandId,
+      topic: input.topic,
+      status: "rendered",
+      finalVideoAssetId: videoAsset.id,
+      createdByUserId: input.actorUserId,
+    },
+    include: { scenes: { orderBy: { order: "asc" } } },
+  });
+
+  await writeAuditLog({
+    organizationId: input.organizationId,
+    actorUserId: input.actorUserId,
+    action: "creative.video_uploaded",
+    targetType: "VideoProject",
+    targetId: project.id,
+    metadata: { finalVideoAssetId: videoAsset.id },
+  });
+
+  return attachAssets(project);
+}
+
 export async function generateVideoAssets(input: {
   organizationId: string;
   videoProjectId: string;

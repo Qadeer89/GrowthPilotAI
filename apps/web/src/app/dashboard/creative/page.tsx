@@ -7,6 +7,7 @@ import {
   listVideoProjects,
 } from "@growthpilot/core";
 import { NewVideoForm } from "./NewVideoForm";
+import { UploadVideoForm } from "./UploadVideoForm";
 import { VideoProjectCard } from "./VideoProjectCard";
 
 export default async function CreativePage({
@@ -78,6 +79,17 @@ export default async function CreativePage({
 
       <section className="mt-6 gp-card p-6">
         <NewVideoForm brandId={brands[0].id} />
+      </section>
+
+      <section className="mt-6 gp-card p-6">
+        <h2 className="text-sm font-semibold text-[var(--color-text)]">Upload your own video</h2>
+        <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+          Already have a finished video? Upload it here and publish it straight to your connected accounts, no
+          AI generation step needed.
+        </p>
+        <div className="mt-3">
+          <UploadVideoForm brandId={brands[0].id} />
+        </div>
       </section>
 
       <section className="mt-8 flex flex-col gap-4">

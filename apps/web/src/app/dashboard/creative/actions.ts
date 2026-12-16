@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import {
+  createUploadedVideoProject,
   generateAndSaveVideoScript,
   generateVideoAssets,
   getPrimaryOrganizationForUser,
@@ -106,6 +107,42 @@ export async function renderVideoAction(formData: FormData) {
   }
 
   revalidatePath("/dashboard/creative");
+}
+
+export async function uploadVideoAction(
+  _prev: ActionResult,
+  formData: FormData,
+): Promise<ActionResult> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+
+  const context = await getPrimaryOrganizationForUser(session.user.id);
+  if (!context) return { error: "No organization found." };
+
+  const brandId = String(formData.get("brandId") ?? "");
+  const topic = String(formData.get("topic") ?? "").trim();
+  const file = formData.get("video");
+  if (!brandId || !topic) return { error: "Brand and a caption/topic are required." };
+  if (!(file instanceof File) || file.size === 0) return { error: "Choose a video file to upload." };
+  if (!file.type.startsWith("video/")) return { error: "That file doesn't look like a video." };
+
+  try {
+    const fileBuffer = Buffer.from(await file.arrayBuffer());
+    await createUploadedVideoProject({
+      organizationId: context.organization.id,
+      brandId,
+      topic,
+      actorUserId: session.user.id,
+      fileBuffer,
+      mimeType: file.type,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Could not upload video.";
+    return { error: message };
+  }
+
+  revalidatePath("/dashboard/creative");
+  return undefined;
 }
 
 export async function publishVideoAction(formData: FormData) {
