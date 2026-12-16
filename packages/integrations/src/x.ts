@@ -114,27 +114,24 @@ export async function publishXPost(input: { accessToken: string; username: strin
   return { tweetId: data.data.id, postUrl: `https://x.com/${input.username}/status/${data.data.id}` };
 }
 
-const MEDIA_UPLOAD_URL = "https://api.x.com/2/media/upload";
+const MEDIA_UPLOAD_BASE = "https://api.x.com/2/media/upload";
+// X's v2 media upload replaced the old single-endpoint command=INIT/APPEND/
+// FINALIZE protocol (api.twitter.com/1.1-style) with a separate path per
+// step -- verified against docs.x.com's chunked-upload quickstart
+// 2026-12-16 after the old shape 400'd with "Missing media field in JSON".
 const CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
 
 async function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * X's chunked media upload (INIT/APPEND/FINALIZE, then poll STATUS until
- * processing finishes) via the v2 endpoint, which accepts the same OAuth 2.0
- * user-context Bearer token this codebase already has -- no separate
- * OAuth 1.0a credentials needed.
- */
 async function uploadXVideo(accessToken: string, fileBuffer: Buffer, mimeType: string): Promise<string> {
-  const initResponse = await fetch(MEDIA_UPLOAD_URL, {
+  const initResponse = await fetch(`${MEDIA_UPLOAD_BASE}/initialize`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      command: "INIT",
-      total_bytes: fileBuffer.byteLength,
       media_type: mimeType,
+      total_bytes: fileBuffer.byteLength,
       media_category: "tweet_video",
     }),
   });
@@ -148,12 +145,10 @@ async function uploadXVideo(accessToken: string, fileBuffer: Buffer, mimeType: s
   for (let offset = 0; offset < fileBuffer.byteLength; offset += CHUNK_SIZE_BYTES) {
     const chunk = fileBuffer.subarray(offset, offset + CHUNK_SIZE_BYTES);
     const form = new FormData();
-    form.append("command", "APPEND");
-    form.append("media_id", mediaId);
     form.append("segment_index", String(segmentIndex));
     form.append("media", new Blob([new Uint8Array(chunk)]));
 
-    const appendResponse = await fetch(MEDIA_UPLOAD_URL, {
+    const appendResponse = await fetch(`${MEDIA_UPLOAD_BASE}/${mediaId}/append`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}` },
       body: form,
@@ -164,10 +159,9 @@ async function uploadXVideo(accessToken: string, fileBuffer: Buffer, mimeType: s
     segmentIndex += 1;
   }
 
-  const finalizeResponse = await fetch(MEDIA_UPLOAD_URL, {
+  const finalizeResponse = await fetch(`${MEDIA_UPLOAD_BASE}/${mediaId}/finalize`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ command: "FINALIZE", media_id: mediaId }),
+    headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!finalizeResponse.ok) {
     throw new Error(`X media upload finalize failed (${finalizeResponse.status}): ${await finalizeResponse.text()}`);
@@ -183,7 +177,7 @@ async function uploadXVideo(accessToken: string, fileBuffer: Buffer, mimeType: s
       throw new Error(`X media processing failed for media ${mediaId}`);
     }
     await sleep((finalizeData.data.processing_info?.check_after_secs ?? 1) * 1000);
-    const statusResponse = await fetch(`${MEDIA_UPLOAD_URL}?command=STATUS&media_id=${encodeURIComponent(mediaId)}`, {
+    const statusResponse = await fetch(`${MEDIA_UPLOAD_BASE}?command=STATUS&media_id=${encodeURIComponent(mediaId)}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!statusResponse.ok) {
