@@ -109,6 +109,10 @@ export async function renderVideoAction(formData: FormData) {
   revalidatePath("/dashboard/creative");
 }
 
+// Matches the Server Action/nginx body-size ceiling (500mb) -- this is the
+// actual product limit, not just an infra cap.
+const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
+
 export async function uploadVideoAction(
   _prev: ActionResult,
   formData: FormData,
@@ -125,6 +129,9 @@ export async function uploadVideoAction(
   if (!brandId || !topic) return { error: "Brand and a caption/topic are required." };
   if (!(file instanceof File) || file.size === 0) return { error: "Choose a video file to upload." };
   if (!file.type.startsWith("video/")) return { error: "That file doesn't look like a video." };
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return { error: `Video is too large (${(file.size / (1024 * 1024)).toFixed(0)}MB). Max is 100MB.` };
+  }
 
   try {
     const fileBuffer = Buffer.from(await file.arrayBuffer());
