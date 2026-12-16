@@ -124,9 +124,8 @@ export type PublishYouTubeVideoResult = { videoId: string; videoUrl: string };
 
 // Resumable upload per Google's documented flow: (1) POST metadata to get a
 // session Location URL, (2) PUT the raw video bytes to that URL. Uploaded
-// as "private" rather than "public" -- the account owner reviews and
-// publishes it from YouTube Studio themselves, since the description/title
-// here are generated text, not something that should go live unreviewed.
+// as "public" -- published straight away, no manual review step in
+// YouTube Studio (changed 2026-12-16 at the account owner's request).
 export async function publishYouTubeVideo(input: PublishYouTubeVideoInput): Promise<PublishYouTubeVideoResult> {
   const initResponse = await fetch(`${YOUTUBE_UPLOAD_BASE}?uploadType=resumable&part=snippet,status`, {
     method: "POST",
@@ -138,7 +137,7 @@ export async function publishYouTubeVideo(input: PublishYouTubeVideoInput): Prom
     },
     body: JSON.stringify({
       snippet: { title: input.title, description: input.description },
-      status: { privacyStatus: "private" },
+      status: { privacyStatus: "public" },
     }),
   });
   if (!initResponse.ok) {
