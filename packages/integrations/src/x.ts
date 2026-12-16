@@ -38,7 +38,11 @@ export function buildXAuthorizationUrl(state: string, codeChallenge: string): st
     redirect_uri: redirectUri,
     // offline.access requests a refresh token; not used yet (no refresh
     // flow implemented), but keeps the door open without a reconnect flow.
-    scope: "tweet.read tweet.write users.read offline.access",
+    // media.write is required for the v2 media/upload endpoint used by
+    // video posts -- without it, INIT 403s (observed 2026-12-16). Anyone
+    // already connected before this change needs to disconnect/reconnect
+    // to get a token carrying the new scope.
+    scope: "tweet.read tweet.write users.read offline.access media.write",
     state,
     code_challenge: codeChallenge,
     code_challenge_method: "S256",
