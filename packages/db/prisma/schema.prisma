@@ -51,6 +51,9 @@ model Organization {
   agentTasks        AgentTask[]
   analystQueries    AnalystQuery[]
   optimizationRecommendations OptimizationRecommendation[]
+  prospects         Prospect[]
+  prospectAudits    ProspectAudit[]
+  prospectOutreach  ProspectOutreach[]
 }
 
 // System roles are seeded per organization at creation time (spec Section 3):
@@ -148,6 +151,7 @@ model Workspace {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   brands       Brand[]
+  prospects    Prospect[]
 
   @@unique([organizationId, slug])
 }
@@ -538,6 +542,7 @@ model Lead {
   organizationId String
   workspaceId    String
   landingPageId  String?
+  prospectId     String? // set when this lead originated from Prospect Intelligence's "Add to CRM"
   name           String?
   email          String
   message        String?
@@ -547,9 +552,112 @@ model Lead {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   landingPage  LandingPage? @relation(fields: [landingPageId], references: [id], onDelete: SetNull)
+  prospect     Prospect?    @relation(fields: [prospectId], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
   @@index([landingPageId])
+  @@index([prospectId])
+}
+
+// ---------- Prospect Intelligence ----------
+//
+// Agency-side prospecting: research a potential client's own public website
+// and turn it into an evidence-backed audit + outreach content. Deliberately
+// organization/workspace-scoped only (no brandId) -- this is about finding
+// the agency's *own* clients, not about one of the org's existing brands.
+
+model Prospect {
+  id                String   @id @default(cuid())
+  organizationId    String
+  workspaceId       String
+  businessWebsite   String
+  normalizedWebsite String // lowercased host, no protocol/www/trailing slash -- dedup key
+  businessName      String?
+  location          String?
+  industry          String?
+  targetService     String?
+  status            String   @default("pending") // pending | researching | completed | failed
+  failureReason     String?
+  createdByUserId   String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  audit        ProspectAudit?
+  outreach     ProspectOutreach?
+  leads        Lead[]
+
+  @@unique([organizationId, normalizedWebsite])
+  @@index([organizationId])
+  @@index([workspaceId])
+}
+
+// One AI-generated audit per prospect. `findings`/`opportunities` are fixed-shape
+// JSON arrays (title/description/evidence/sourceUrl/businessImpact/recommendation/
+// confidence, and opportunity/whyItMatters/suggestedSolution/relevantService/
+// complexity/expectedOutcome respectively) -- kept as JSON rather than child
+// tables since nothing here needs independent querying, same choice AnalystQuery
+// makes for its `answer`. `researchObservations` preserves the raw scan (verified
+// findings vs potential opportunities vs unknowns) so findings stay traceable to
+// evidence and a regenerate can reuse it without rescanning the site.
+// Qualification (lead-fit) is intentionally separate from the score fields
+// above it -- per spec, a website audit score is not a qualification score.
+model ProspectAudit {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  workspaceId         String
+  prospectId          String   @unique
+  businessDescription String?
+
+  overallScore            Int
+  websiteExperienceScore  Int
+  seoOpportunityScore     Int
+  leadConversionScore     Int
+  trustScore              Int
+  marketingReadinessScore Int
+
+  findings            Json
+  opportunities       Json
+  recommendedServices String[]
+
+  qualificationScore    Int
+  qualificationPriority String // high | medium | low
+  qualificationReason   String
+  missingInformation    String[]
+
+  researchObservations Json
+
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prospect     Prospect     @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+// Editable, regenerable outreach content for one prospect. Overwritten in
+// place on "Generate Again" -- no version history, matching the spec's "all
+// generated content must remain editable" rather than a versioned-draft model.
+model ProspectOutreach {
+  id               String   @id @default(cuid())
+  organizationId   String
+  prospectId       String   @unique
+  coldEmailSubject String
+  coldEmailBody    String
+  linkedinMessage  String
+  videoScript      String
+  salesPitch       String
+  createdByUserId  String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prospect     Prospect     @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
 }
 
 // ---------- Paid Advertising ----------

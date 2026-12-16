@@ -1,0 +1,124 @@
+import { prisma } from "@growthpilot/db";
+import { requireMembership, requirePermission } from "./rbac";
+import { PERMISSIONS } from "./permissions";
+import { writeAuditLog } from "./audit";
+import { enforceUsageLimit } from "./billing";
+import { NotFoundError, ValidationError } from "./errors";
+
+/**
+ * Lowercased host, no protocol/www/trailing slash/query string -- the dedup
+ * key for "avoid duplicate prospect records where practical" (spec Section
+ * 2/8). Throws ValidationError for anything that isn't a well-formed
+ * http(s) URL; this is a syntax check only, not the SSRF/reachability
+ * validation the website scanner itself does before ever fetching the URL.
+ */
+export function normalizeWebsite(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(/^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`);
+  } catch {
+    throw new ValidationError("Enter a valid website URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new ValidationError("Enter a valid website URL");
+  }
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (!host.includes(".")) {
+    throw new ValidationError("Enter a valid website URL");
+  }
+  return `${host}${url.pathname}`.replace(/\/+$/, "");
+}
+
+export async function createProspect(input: {
+  organizationId: string;
+  workspaceId: string;
+  actorUserId: string;
+  businessWebsite: string;
+  businessName?: string;
+  location?: string;
+  industry?: string;
+  targetService?: string;
+}) {
+  await requirePermission(input.organizationId, input.actorUserId, PERMISSIONS.PROSPECT_MANAGE);
+
+  const normalizedWebsite = normalizeWebsite(input.businessWebsite);
+
+  const existing = await prisma.prospect.findUnique({
+    where: { organizationId_normalizedWebsite: { organizationId: input.organizationId, normalizedWebsite } },
+  });
+  if (existing) return existing;
+
+  const periodStart = new Date();
+  periodStart.setDate(1);
+  periodStart.setHours(0, 0, 0, 0);
+  const prospectsThisMonth = await prisma.prospect.count({
+    where: { organizationId: input.organizationId, createdAt: { gte: periodStart } },
+  });
+  await enforceUsageLimit(input.organizationId, "monthlyProspectResearch", prospectsThisMonth);
+
+  const prospect = await prisma.prospect.create({
+    data: {
+      organizationId: input.organizationId,
+      workspaceId: input.workspaceId,
+      businessWebsite: input.businessWebsite.trim(),
+      normalizedWebsite,
+      businessName: input.businessName?.trim() || null,
+      location: input.location?.trim() || null,
+      industry: input.industry?.trim() || null,
+      targetService: input.targetService?.trim() || null,
+      createdByUserId: input.actorUserId,
+    },
+  });
+
+  await writeAuditLog({
+    organizationId: input.organizationId,
+    actorUserId: input.actorUserId,
+    action: "prospect.created",
+    targetType: "Prospect",
+    targetId: prospect.id,
+  });
+
+  return prospect;
+}
+
+/** Scoped by organizationId — any member can view, same as listWorkspaces. */
+export async function listProspects(organizationId: string, actorUserId: string) {
+  await requireMembership(organizationId, actorUserId);
+
+  return prisma.prospect.findMany({
+    where: { organizationId },
+    orderBy: { createdAt: "desc" },
+    include: {
+      audit: {
+        select: { overallScore: true, qualificationScore: true, qualificationPriority: true },
+      },
+      leads: { select: { id: true } },
+    },
+  });
+}
+
+export async function getProspect(organizationId: string, actorUserId: string, prospectId: string) {
+  await requireMembership(organizationId, actorUserId);
+
+  const prospect = await prisma.prospect.findFirst({
+    where: { id: prospectId, organizationId },
+    include: { audit: true, outreach: true, leads: { select: { id: true } } },
+  });
+  if (!prospect) throw new NotFoundError("Prospect not found in this organization");
+
+  return prospect;
+}
+
+export async function getProspectDashboardStats(organizationId: string, actorUserId: string) {
+  await requireMembership(organizationId, actorUserId);
+
+  const [totalProspects, pendingResearch, auditsCompleted, highPriority, addedToCrm] = await Promise.all([
+    prisma.prospect.count({ where: { organizationId } }),
+    prisma.prospect.count({ where: { organizationId, status: { in: ["pending", "researching"] } } }),
+    prisma.prospect.count({ where: { organizationId, status: "completed" } }),
+    prisma.prospectAudit.count({ where: { organizationId, qualificationPriority: "high" } }),
+    prisma.prospect.count({ where: { organizationId, leads: { some: {} } } }),
+  ]);
+
+  return { totalProspects, pendingResearch, auditsCompleted, highPriority, addedToCrm };
+}

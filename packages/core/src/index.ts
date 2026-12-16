@@ -17,6 +17,7 @@ export * from "./integrations";
 export * from "./campaigns";
 export * from "./emails";
 export * from "./leads";
+export * from "./prospects";
 export * from "./ads";
 export * from "./agent";
 export * from "./analytics";

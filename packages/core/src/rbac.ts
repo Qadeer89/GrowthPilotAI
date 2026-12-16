@@ -1,6 +1,6 @@
 import { prisma } from "@growthpilot/db";
 import { ForbiddenError } from "./errors";
-import type { PermissionKey } from "./permissions";
+import { DEFAULT_ROLE_PERMISSIONS, type PermissionKey, type SystemRoleName } from "./permissions";
 
 /**
  * The single tenant-isolation checkpoint every service function must call
@@ -27,9 +27,35 @@ export async function requirePermission(
     (rp) => rp.permission.key === permission,
   );
 
-  if (!hasPermission) {
+  if (hasPermission) {
+    return { memberId: membership.id, roleId: membership.roleId };
+  }
+
+  // Self-healing for permission keys added after an organization's roles were
+  // already seeded (seedSystemRoles only runs once, at org creation): a
+  // built-in system role is always supposed to carry everything
+  // DEFAULT_ROLE_PERMISSIONS says it should, so grant it here rather than
+  // requiring a one-off migration script for every org created before this
+  // permission existed. Never grants anything beyond that declared default,
+  // and never touches a custom (non-system) role.
+  const roleName = membership.role.name as SystemRoleName;
+  const shouldHavePermission =
+    membership.role.isSystem && DEFAULT_ROLE_PERMISSIONS[roleName]?.includes(permission);
+
+  if (!shouldHavePermission) {
     throw new ForbiddenError(`Missing permission: ${permission}`);
   }
+
+  const permissionRow = await prisma.permission.upsert({
+    where: { key: permission },
+    update: {},
+    create: { key: permission, description: permission },
+  });
+  await prisma.rolePermission.upsert({
+    where: { roleId_permissionId: { roleId: membership.roleId, permissionId: permissionRow.id } },
+    update: {},
+    create: { roleId: membership.roleId, permissionId: permissionRow.id },
+  });
 
   return { memberId: membership.id, roleId: membership.roleId };
 }
