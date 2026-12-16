@@ -27,7 +27,7 @@ export function UploadVideoForm({ brandId }: { brandId: string }) {
           required
           className="mt-1 block text-sm text-[var(--color-text)]"
         />
-        <p className="mt-1 text-xs text-[var(--color-text-faint)]">Max 100MB.</p>
+        <p className="mt-1 text-xs text-[var(--color-text-faint)]">Max 500MB.</p>
       </div>
       <button
         type="submit"
