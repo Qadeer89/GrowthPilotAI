@@ -3,7 +3,9 @@ import { requireMembership, requirePermission } from "./rbac";
 import { PERMISSIONS } from "./permissions";
 import { writeAuditLog } from "./audit";
 import { enforceUsageLimit } from "./billing";
+import { checkRateLimit } from "./rate-limit";
 import { NotFoundError, ValidationError } from "./errors";
+import { scanWebsite, type WebsiteResearchObservations } from "./prospect-research";
 
 /**
  * Lowercased host, no protocol/www/trailing slash/query string -- the dedup
@@ -107,6 +109,50 @@ export async function getProspect(organizationId: string, actorUserId: string, p
   if (!prospect) throw new NotFoundError("Prospect not found in this organization");
 
   return prospect;
+}
+
+/**
+ * Runs the website scanner (safe-fetch + HTML analysis) for one prospect and
+ * records the outcome on the Prospect row. Deliberately stops at "researching"
+ * on success rather than "completed" -- this function only performs the raw
+ * website scan; Phase 4's AI audit generation is what turns these
+ * observations into a scored ProspectAudit and flips status to "completed".
+ * Rate-limited per organization since this triggers an outbound HTTP fetch
+ * to an arbitrary, user-submitted URL on every call.
+ */
+export async function researchProspectWebsite(
+  organizationId: string,
+  actorUserId: string,
+  prospectId: string,
+): Promise<WebsiteResearchObservations> {
+  await requirePermission(organizationId, actorUserId, PERMISSIONS.PROSPECT_MANAGE);
+
+  const prospect = await prisma.prospect.findFirst({ where: { id: prospectId, organizationId } });
+  if (!prospect) throw new NotFoundError("Prospect not found in this organization");
+
+  checkRateLimit(`prospect-research:${organizationId}`, 20, 60_000);
+
+  await prisma.prospect.update({ where: { id: prospectId }, data: { status: "researching", failureReason: null } });
+
+  try {
+    const observations = await scanWebsite(prospect.businessWebsite);
+
+    await writeAuditLog({
+      organizationId,
+      actorUserId,
+      action: "prospect.researched",
+      targetType: "Prospect",
+      targetId: prospectId,
+    });
+
+    return observations;
+  } catch (err) {
+    await prisma.prospect.update({
+      where: { id: prospectId },
+      data: { status: "failed", failureReason: (err as Error).message },
+    });
+    throw err;
+  }
 }
 
 export async function getProspectDashboardStats(organizationId: string, actorUserId: string) {

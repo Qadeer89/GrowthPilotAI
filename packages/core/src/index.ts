@@ -18,6 +18,8 @@ export * from "./campaigns";
 export * from "./emails";
 export * from "./leads";
 export * from "./prospects";
+export * from "./safe-fetch";
+export * from "./prospect-research";
 export * from "./ads";
 export * from "./agent";
 export * from "./analytics";
