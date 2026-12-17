@@ -38,6 +38,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/dashboard/leads", label: "Leads & CRM", enabled: true },
       { href: "/dashboard/landing-pages", label: "Landing Pages", enabled: true },
+      { href: "/dashboard/prospects", label: "Prospect Intelligence", enabled: true },
     ],
   },
   {

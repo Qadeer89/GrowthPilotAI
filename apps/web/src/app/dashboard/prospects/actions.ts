@@ -1,0 +1,90 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { auth } from "@/lib/auth";
+import {
+  getPrimaryOrganizationForUser,
+  listWorkspaces,
+  createProspect,
+  researchProspectWebsite,
+  generateAuditForProspect,
+} from "@growthpilot/core";
+
+export type ActionResult = { error: string } | undefined;
+
+export async function createProspectAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+  const context = await getPrimaryOrganizationForUser(session.user.id);
+  if (!context) return { error: "No organization found." };
+
+  const businessWebsite = String(formData.get("businessWebsite") ?? "").trim();
+  if (!businessWebsite) return { error: "A business website is required." };
+
+  const workspaces = await listWorkspaces(context.organization.id, session.user.id);
+  if (workspaces.length === 0) return { error: "No workspace found for this organization." };
+
+  try {
+    await createProspect({
+      organizationId: context.organization.id,
+      workspaceId: workspaces[0].id,
+      actorUserId: session.user.id,
+      businessWebsite,
+      businessName: String(formData.get("businessName") ?? "").trim() || undefined,
+      location: String(formData.get("location") ?? "").trim() || undefined,
+      industry: String(formData.get("industry") ?? "").trim() || undefined,
+      targetService: String(formData.get("targetService") ?? "").trim() || undefined,
+    });
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not add this prospect." };
+  }
+
+  revalidatePath("/dashboard/prospects");
+  return undefined;
+}
+
+export async function researchProspectAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+  const context = await getPrimaryOrganizationForUser(session.user.id);
+  if (!context) return { error: "No organization found." };
+
+  const prospectId = String(formData.get("prospectId") ?? "");
+  if (!prospectId) return { error: "Missing prospect id." };
+
+  try {
+    await researchProspectWebsite(context.organization.id, session.user.id, prospectId);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not research this website." };
+  }
+
+  revalidatePath(`/dashboard/prospects/${prospectId}`);
+  revalidatePath("/dashboard/prospects");
+  return undefined;
+}
+
+export async function generateAuditAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+  const context = await getPrimaryOrganizationForUser(session.user.id);
+  if (!context) return { error: "No organization found." };
+
+  const prospectId = String(formData.get("prospectId") ?? "");
+  if (!prospectId) return { error: "Missing prospect id." };
+  const reuseExistingResearch = String(formData.get("reuseExistingResearch") ?? "") === "true";
+
+  try {
+    await generateAuditForProspect({
+      organizationId: context.organization.id,
+      actorUserId: session.user.id,
+      prospectId,
+      reuseExistingResearch,
+    });
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not generate the audit." };
+  }
+
+  revalidatePath(`/dashboard/prospects/${prospectId}`);
+  revalidatePath("/dashboard/prospects");
+  return undefined;
+}
