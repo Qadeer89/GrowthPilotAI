@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { getPrimaryOrganizationForUser, getProspect } from "@growthpilot/core";
 import { ProspectActions } from "./ProspectActions";
 import { OutreachSection } from "./OutreachSection";
+import { CrmSection } from "./CrmSection";
 
 const STATUS_BADGE: Record<string, string> = {
   pending: "gp-badge-neutral",
@@ -55,6 +56,10 @@ export default async function ProspectDetailPage({ params }: { params: Promise<{
   const audit = prospect.audit;
   const findings = (audit?.findings as unknown as Finding[] | undefined) ?? [];
   const opportunities = (audit?.opportunities as unknown as Opportunity[] | undefined) ?? [];
+  const researchObservations = audit?.researchObservations as unknown as
+    | { contactInfo?: { emailsFound?: string[] } }
+    | undefined;
+  const suggestedEmail = researchObservations?.contactInfo?.emailsFound?.[0] ?? "";
 
   return (
     <div>
@@ -208,6 +213,13 @@ export default async function ProspectDetailPage({ params }: { params: Promise<{
                   }
                 : null
             }
+          />
+
+          <CrmSection
+            prospectId={prospect.id}
+            alreadyAdded={prospect.leads.length > 0}
+            suggestedEmail={suggestedEmail}
+            suggestedName={prospect.businessName ?? ""}
           />
         </div>
       )}

@@ -10,6 +10,7 @@ import {
   generateAuditForProspect,
   generateOutreachForProspect,
   updateProspectOutreach,
+  addProspectToCrm,
 } from "@growthpilot/core";
 
 export type ActionResult = { error: string } | undefined;
@@ -139,5 +140,34 @@ export async function generateAuditAction(_prev: ActionResult, formData: FormDat
 
   revalidatePath(`/dashboard/prospects/${prospectId}`);
   revalidatePath("/dashboard/prospects");
+  return undefined;
+}
+
+export async function addProspectToCrmAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+  const context = await getPrimaryOrganizationForUser(session.user.id);
+  if (!context) return { error: "No organization found." };
+
+  const prospectId = String(formData.get("prospectId") ?? "");
+  if (!prospectId) return { error: "Missing prospect id." };
+  const email = String(formData.get("email") ?? "").trim();
+  if (!email) return { error: "An email is required to add this prospect to the CRM." };
+
+  try {
+    await addProspectToCrm({
+      organizationId: context.organization.id,
+      actorUserId: session.user.id,
+      prospectId,
+      email,
+      name: String(formData.get("name") ?? "").trim() || undefined,
+    });
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not add this prospect to the CRM." };
+  }
+
+  revalidatePath(`/dashboard/prospects/${prospectId}`);
+  revalidatePath("/dashboard/prospects");
+  revalidatePath("/dashboard/leads");
   return undefined;
 }

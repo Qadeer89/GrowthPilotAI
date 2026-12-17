@@ -168,3 +168,55 @@ export async function getProspectDashboardStats(organizationId: string, actorUse
 
   return { totalProspects, pendingResearch, auditsCompleted, highPriority, addedToCrm };
 }
+
+/**
+ * Converts a prospect into a Lead ("Add to CRM") -- the Phase 7 handoff
+ * from Prospect Intelligence into the existing Leads & CRM pipeline.
+ * Requires both PROSPECT_MANAGE and LEADS_MANAGE since it both acts on the
+ * prospect and writes into the Lead table. Email is a required, explicit
+ * input rather than silently reused from the website scan: a scan only
+ * ever *suggests* an email (contactInfo.emailsFound), it never confirms one
+ * belongs to a real point of contact, and Lead.email is not nullable.
+ */
+export async function addProspectToCrm(input: {
+  organizationId: string;
+  actorUserId: string;
+  prospectId: string;
+  email: string;
+  name?: string;
+}) {
+  await requirePermission(input.organizationId, input.actorUserId, PERMISSIONS.PROSPECT_MANAGE);
+  await requirePermission(input.organizationId, input.actorUserId, PERMISSIONS.LEADS_MANAGE);
+
+  const email = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ValidationError("A valid email is required");
+
+  const prospect = await prisma.prospect.findFirst({
+    where: { id: input.prospectId, organizationId: input.organizationId },
+    include: { leads: { select: { id: true } } },
+  });
+  if (!prospect) throw new NotFoundError("Prospect not found in this organization");
+  if (prospect.leads.length > 0) throw new ValidationError("This prospect has already been added to the CRM");
+
+  const lead = await prisma.lead.create({
+    data: {
+      organizationId: input.organizationId,
+      workspaceId: prospect.workspaceId,
+      prospectId: prospect.id,
+      name: input.name?.trim() || prospect.businessName || null,
+      email,
+      status: "new",
+    },
+  });
+
+  await writeAuditLog({
+    organizationId: input.organizationId,
+    actorUserId: input.actorUserId,
+    action: "prospect.addedToCrm",
+    targetType: "Lead",
+    targetId: lead.id,
+    metadata: { prospectId: prospect.id },
+  });
+
+  return lead;
+}
