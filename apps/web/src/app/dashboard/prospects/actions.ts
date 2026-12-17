@@ -8,6 +8,8 @@ import {
   createProspect,
   researchProspectWebsite,
   generateAuditForProspect,
+  generateOutreachForProspect,
+  updateProspectOutreach,
 } from "@growthpilot/core";
 
 export type ActionResult = { error: string } | undefined;
@@ -60,6 +62,57 @@ export async function researchProspectAction(_prev: ActionResult, formData: Form
 
   revalidatePath(`/dashboard/prospects/${prospectId}`);
   revalidatePath("/dashboard/prospects");
+  return undefined;
+}
+
+export async function generateOutreachAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+  const context = await getPrimaryOrganizationForUser(session.user.id);
+  if (!context) return { error: "No organization found." };
+
+  const prospectId = String(formData.get("prospectId") ?? "");
+  if (!prospectId) return { error: "Missing prospect id." };
+
+  try {
+    await generateOutreachForProspect({
+      organizationId: context.organization.id,
+      actorUserId: session.user.id,
+      prospectId,
+    });
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not generate outreach content." };
+  }
+
+  revalidatePath(`/dashboard/prospects/${prospectId}`);
+  return undefined;
+}
+
+export async function saveOutreachAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+  const context = await getPrimaryOrganizationForUser(session.user.id);
+  if (!context) return { error: "No organization found." };
+
+  const prospectId = String(formData.get("prospectId") ?? "");
+  if (!prospectId) return { error: "Missing prospect id." };
+
+  try {
+    await updateProspectOutreach({
+      organizationId: context.organization.id,
+      actorUserId: session.user.id,
+      prospectId,
+      coldEmailSubject: String(formData.get("coldEmailSubject") ?? ""),
+      coldEmailBody: String(formData.get("coldEmailBody") ?? ""),
+      linkedinMessage: String(formData.get("linkedinMessage") ?? ""),
+      videoScript: String(formData.get("videoScript") ?? ""),
+      salesPitch: String(formData.get("salesPitch") ?? ""),
+    });
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not save your edits." };
+  }
+
+  revalidatePath(`/dashboard/prospects/${prospectId}`);
   return undefined;
 }
 

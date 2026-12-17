@@ -2,6 +2,7 @@ import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { getPrimaryOrganizationForUser, getProspect } from "@growthpilot/core";
 import { ProspectActions } from "./ProspectActions";
+import { OutreachSection } from "./OutreachSection";
 
 const STATUS_BADGE: Record<string, string> = {
   pending: "gp-badge-neutral",
@@ -192,6 +193,22 @@ export default async function ProspectDetailPage({ params }: { params: Promise<{
               </div>
             </section>
           )}
+
+          <OutreachSection
+            key={prospect.outreach?.updatedAt.toISOString() ?? "none"}
+            prospectId={prospect.id}
+            outreach={
+              prospect.outreach
+                ? {
+                    coldEmailSubject: prospect.outreach.coldEmailSubject,
+                    coldEmailBody: prospect.outreach.coldEmailBody,
+                    linkedinMessage: prospect.outreach.linkedinMessage,
+                    videoScript: prospect.outreach.videoScript,
+                    salesPitch: prospect.outreach.salesPitch,
+                  }
+                : null
+            }
+          />
         </div>
       )}
     </div>
