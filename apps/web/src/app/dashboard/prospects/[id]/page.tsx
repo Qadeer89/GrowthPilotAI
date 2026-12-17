@@ -4,6 +4,8 @@ import { getPrimaryOrganizationForUser, getProspect } from "@growthpilot/core";
 import { ProspectActions } from "./ProspectActions";
 import { OutreachSection } from "./OutreachSection";
 import { CrmSection } from "./CrmSection";
+import { EditAuditForm } from "./EditAuditForm";
+import { ExportPdfButton } from "./ExportPdfButton";
 
 const STATUS_BADGE: Record<string, string> = {
   pending: "gp-badge-neutral",
@@ -63,7 +65,16 @@ export default async function ProspectDetailPage({ params }: { params: Promise<{
 
   return (
     <div>
-      <Link href="/dashboard/prospects" className="text-sm text-[var(--color-primary)] hover:underline">
+      <style>{`
+        @media print {
+          body * { visibility: hidden; }
+          #prospect-audit-report, #prospect-audit-report * { visibility: visible; }
+          #prospect-audit-report { position: absolute; top: 0; left: 0; width: 100%; }
+          .no-print { display: none !important; }
+        }
+      `}</style>
+
+      <Link href="/dashboard/prospects" className="no-print text-sm text-[var(--color-primary)] hover:underline">
         ← Back to Prospect Intelligence
       </Link>
 
@@ -85,7 +96,7 @@ export default async function ProspectDetailPage({ params }: { params: Promise<{
         </p>
       )}
 
-      <div className="mt-5">
+      <div className="no-print mt-5">
         <ProspectActions prospectId={prospect.id} hasAudit={Boolean(audit)} />
       </div>
 
@@ -96,7 +107,28 @@ export default async function ProspectDetailPage({ params }: { params: Promise<{
       )}
 
       {audit && (
-        <div className="mt-8 flex flex-col gap-8">
+        <div id="prospect-audit-report" className="mt-8 flex flex-col gap-8">
+          <div className="no-print flex items-center justify-end gap-3">
+            <EditAuditForm
+              prospectId={prospect.id}
+              audit={{
+                businessDescription: audit.businessDescription ?? "",
+                overallScore: audit.overallScore,
+                websiteExperienceScore: audit.websiteExperienceScore,
+                seoOpportunityScore: audit.seoOpportunityScore,
+                leadConversionScore: audit.leadConversionScore,
+                trustScore: audit.trustScore,
+                marketingReadinessScore: audit.marketingReadinessScore,
+                recommendedServices: audit.recommendedServices,
+                qualificationScore: audit.qualificationScore,
+                qualificationPriority: audit.qualificationPriority,
+                qualificationReason: audit.qualificationReason,
+                missingInformation: audit.missingInformation,
+              }}
+            />
+            <ExportPdfButton />
+          </div>
+
           {audit.businessDescription && (
             <section>
               <h2 className="gp-section-label mb-2">Business overview</h2>
@@ -198,7 +230,11 @@ export default async function ProspectDetailPage({ params }: { params: Promise<{
               </div>
             </section>
           )}
+        </div>
+      )}
 
+      {audit && (
+        <div className="no-print mt-8 flex flex-col gap-8">
           <OutreachSection
             key={prospect.outreach?.updatedAt.toISOString() ?? "none"}
             prospectId={prospect.id}

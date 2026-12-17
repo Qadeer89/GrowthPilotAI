@@ -5,7 +5,7 @@ import { PERMISSIONS } from "./permissions";
 import { writeAuditLog } from "./audit";
 import { enforceUsageLimit } from "./billing";
 import { recordUsage } from "./usage";
-import { NotFoundError } from "./errors";
+import { NotFoundError, ValidationError } from "./errors";
 import { researchProspectWebsite } from "./prospects";
 import type { WebsiteResearchObservations } from "./prospect-research";
 
@@ -125,4 +125,75 @@ export async function generateAuditForProspect(input: {
     });
     throw err;
   }
+}
+
+const QUALIFICATION_PRIORITIES = ["high", "medium", "low"] as const;
+
+function clampScore(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+/**
+ * Lets the agency correct an AI-generated audit's own text/scores by hand --
+ * the "Edit Audit" action the spec asks for, distinct from
+ * updateProspectOutreach (which edits the outreach drafts, not the audit
+ * itself). Findings/opportunities/researchObservations are left read-only
+ * here: those are the evidence trail the audit is supposed to be
+ * accountable to, not free text to rewrite.
+ */
+export async function updateProspectAudit(input: {
+  organizationId: string;
+  actorUserId: string;
+  prospectId: string;
+  businessDescription?: string;
+  overallScore?: number;
+  websiteExperienceScore?: number;
+  seoOpportunityScore?: number;
+  leadConversionScore?: number;
+  trustScore?: number;
+  marketingReadinessScore?: number;
+  recommendedServices?: string[];
+  qualificationScore?: number;
+  qualificationPriority?: string;
+  qualificationReason?: string;
+  missingInformation?: string[];
+}) {
+  await requirePermission(input.organizationId, input.actorUserId, PERMISSIONS.PROSPECT_MANAGE);
+
+  const existing = await prisma.prospectAudit.findFirst({
+    where: { prospectId: input.prospectId, organizationId: input.organizationId },
+  });
+  if (!existing) throw new NotFoundError("No audit exists yet for this prospect");
+
+  if (input.qualificationPriority !== undefined && !QUALIFICATION_PRIORITIES.includes(input.qualificationPriority as (typeof QUALIFICATION_PRIORITIES)[number])) {
+    throw new ValidationError("Qualification priority must be high, medium, or low");
+  }
+
+  const audit = await prisma.prospectAudit.update({
+    where: { prospectId: input.prospectId },
+    data: {
+      businessDescription: input.businessDescription,
+      overallScore: input.overallScore === undefined ? undefined : clampScore(input.overallScore),
+      websiteExperienceScore: input.websiteExperienceScore === undefined ? undefined : clampScore(input.websiteExperienceScore),
+      seoOpportunityScore: input.seoOpportunityScore === undefined ? undefined : clampScore(input.seoOpportunityScore),
+      leadConversionScore: input.leadConversionScore === undefined ? undefined : clampScore(input.leadConversionScore),
+      trustScore: input.trustScore === undefined ? undefined : clampScore(input.trustScore),
+      marketingReadinessScore: input.marketingReadinessScore === undefined ? undefined : clampScore(input.marketingReadinessScore),
+      recommendedServices: input.recommendedServices,
+      qualificationScore: input.qualificationScore === undefined ? undefined : clampScore(input.qualificationScore),
+      qualificationPriority: input.qualificationPriority,
+      qualificationReason: input.qualificationReason,
+      missingInformation: input.missingInformation,
+    },
+  });
+
+  await writeAuditLog({
+    organizationId: input.organizationId,
+    actorUserId: input.actorUserId,
+    action: "prospect.audit_edited",
+    targetType: "ProspectAudit",
+    targetId: audit.id,
+  });
+
+  return audit;
 }
