@@ -6,6 +6,7 @@ import {
   getPrimaryOrganizationForUser,
   listWorkspaces,
   createProspect,
+  updateProspectWebsite,
   researchProspectWebsite,
   generateAuditForProspect,
   generateOutreachForProspect,
@@ -214,6 +215,34 @@ export async function saveAuditAction(_prev: ActionResult, formData: FormData): 
     });
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Could not save your edits to the audit." };
+  }
+
+  revalidatePath(`/dashboard/prospects/${prospectId}`);
+  revalidatePath("/dashboard/prospects");
+  return undefined;
+}
+
+export async function updateProspectWebsiteAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+  const context = await getPrimaryOrganizationForUser(session.user.id);
+  if (!context) return { error: "No organization found." };
+
+  const prospectId = String(formData.get("prospectId") ?? "");
+  const businessWebsite = String(formData.get("businessWebsite") ?? "").trim();
+  if (!prospectId) return { error: "Missing prospect id." };
+  if (!businessWebsite) return { error: "A business website is required." };
+
+  try {
+    await updateProspectWebsite({
+      organizationId: context.organization.id,
+      actorUserId: session.user.id,
+      prospectId,
+      businessWebsite,
+      businessName: String(formData.get("businessName") ?? "").trim() || undefined,
+    });
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not update this prospect's website." };
   }
 
   revalidatePath(`/dashboard/prospects/${prospectId}`);

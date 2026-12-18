@@ -6,6 +6,7 @@ import { OutreachSection } from "./OutreachSection";
 import { CrmSection } from "./CrmSection";
 import { EditAuditForm } from "./EditAuditForm";
 import { ExportPdfButton } from "./ExportPdfButton";
+import { EditProspectWebsiteForm } from "./EditProspectWebsiteForm";
 
 const STATUS_BADGE: Record<string, string> = {
   pending: "gp-badge-neutral",
@@ -88,6 +89,14 @@ export default async function ProspectDetailPage({ params }: { params: Promise<{
           </p>
         </div>
         <span className={STATUS_BADGE[prospect.status] ?? "gp-badge-neutral"}>{prospect.status}</span>
+      </div>
+
+      <div className="no-print mt-2">
+        <EditProspectWebsiteForm
+          prospectId={prospect.id}
+          businessWebsite={prospect.businessWebsite}
+          businessName={prospect.businessName ?? ""}
+        />
       </div>
 
       {prospect.status === "failed" && prospect.failureReason && (

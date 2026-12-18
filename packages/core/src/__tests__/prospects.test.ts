@@ -3,7 +3,7 @@ import { prisma } from "@growthpilot/db";
 import { createUser } from "../users";
 import { createOrganizationWithOwner } from "../organizations";
 import { createWorkspace } from "../workspaces";
-import { createProspect, researchProspectWebsite, getProspect, listProspects } from "../prospects";
+import { createProspect, researchProspectWebsite, getProspect, listProspects, updateProspectWebsite } from "../prospects";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 
 // Phase 8 exit criteria for the Prospect Intelligence spec's own test list:
@@ -100,6 +100,68 @@ describe("prospect intelligence: prospect lifecycle", () => {
     },
     30000,
   );
+
+  it("stores a schemeless website (typed without http/https) as an absolute URL, so the scanner can fetch it", async () => {
+    const prospect = await createProspect({
+      organizationId: org.id,
+      workspaceId,
+      actorUserId: owner.id,
+      businessWebsite: "schemeless-test.com",
+    });
+
+    expect(prospect.businessWebsite.startsWith("https://")).toBe(true);
+    expect(() => new URL(prospect.businessWebsite)).not.toThrow();
+  });
+
+  it("lets the owner correct a bad website on a stuck prospect and resets it back to pending", async () => {
+    const prospect = await createProspect({
+      organizationId: org.id,
+      workspaceId,
+      actorUserId: owner.id,
+      businessWebsite: "https://this-domain-should-not-resolve-growthpilot-test-2.invalid/",
+    });
+    await expect(researchProspectWebsite(org.id, owner.id, prospect.id)).rejects.toThrow();
+    const failed = await prisma.prospect.findUniqueOrThrow({ where: { id: prospect.id } });
+    expect(failed.status).toBe("failed");
+
+    const fixed = await updateProspectWebsite({
+      organizationId: org.id,
+      actorUserId: owner.id,
+      prospectId: prospect.id,
+      businessWebsite: "example-fixed-website-test.com",
+      businessName: "Corrected Name",
+    });
+
+    expect(fixed.status).toBe("pending");
+    expect(fixed.failureReason).toBeNull();
+    expect(fixed.businessName).toBe("Corrected Name");
+    expect(fixed.normalizedWebsite).toBe("example-fixed-website-test.com");
+  });
+
+  it("refuses to update a prospect's website to one already used by another prospect in the org", async () => {
+    const first = await createProspect({
+      organizationId: org.id,
+      workspaceId,
+      actorUserId: owner.id,
+      businessWebsite: "https://clash-target-test.com",
+    });
+    const second = await createProspect({
+      organizationId: org.id,
+      workspaceId,
+      actorUserId: owner.id,
+      businessWebsite: "https://clash-source-test.com",
+    });
+
+    await expect(
+      updateProspectWebsite({
+        organizationId: org.id,
+        actorUserId: owner.id,
+        prospectId: second.id,
+        businessWebsite: "https://clash-target-test.com",
+      }),
+    ).rejects.toThrow(ValidationError);
+    void first;
+  });
 
   it("throws NotFoundError when researching a prospect id that does not belong to the organization", async () => {
     const prospect = await createProspect({

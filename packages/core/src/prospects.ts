@@ -8,13 +8,16 @@ import { NotFoundError, ValidationError } from "./errors";
 import { scanWebsite, type WebsiteResearchObservations } from "./prospect-research";
 
 /**
- * Lowercased host, no protocol/www/trailing slash/query string -- the dedup
- * key for "avoid duplicate prospect records where practical" (spec Section
- * 2/8). Throws ValidationError for anything that isn't a well-formed
- * http(s) URL; this is a syntax check only, not the SSRF/reachability
- * validation the website scanner itself does before ever fetching the URL.
+ * Accepts a website typed with or without an `http(s)://` scheme (the new-
+ * prospect form takes plain text, not an `<input type="url">`) and returns
+ * both the absolute URL to store/scan and the lowercased-host dedup key --
+ * no protocol/www/trailing slash/query string (spec Section 2/8: "avoid
+ * duplicate prospect records where practical"). Throws ValidationError for
+ * anything that isn't a well-formed http(s) URL; this is a syntax check
+ * only, not the SSRF/reachability validation the website scanner itself
+ * does before ever fetching the URL.
  */
-export function normalizeWebsite(raw: string): string {
+function parseWebsite(raw: string): { url: URL; normalizedWebsite: string } {
   let url: URL;
   try {
     url = new URL(/^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`);
@@ -28,7 +31,12 @@ export function normalizeWebsite(raw: string): string {
   if (!host.includes(".")) {
     throw new ValidationError("Enter a valid website URL");
   }
-  return `${host}${url.pathname}`.replace(/\/+$/, "");
+  const normalizedWebsite = `${host}${url.pathname}`.replace(/\/+$/, "");
+  return { url, normalizedWebsite };
+}
+
+export function normalizeWebsite(raw: string): string {
+  return parseWebsite(raw).normalizedWebsite;
 }
 
 export async function createProspect(input: {
@@ -43,7 +51,7 @@ export async function createProspect(input: {
 }) {
   await requirePermission(input.organizationId, input.actorUserId, PERMISSIONS.PROSPECT_MANAGE);
 
-  const normalizedWebsite = normalizeWebsite(input.businessWebsite);
+  const { url, normalizedWebsite } = parseWebsite(input.businessWebsite);
 
   const existing = await prisma.prospect.findUnique({
     where: { organizationId_normalizedWebsite: { organizationId: input.organizationId, normalizedWebsite } },
@@ -62,7 +70,7 @@ export async function createProspect(input: {
     data: {
       organizationId: input.organizationId,
       workspaceId: input.workspaceId,
-      businessWebsite: input.businessWebsite.trim(),
+      businessWebsite: url.toString(),
       normalizedWebsite,
       businessName: input.businessName?.trim() || null,
       location: input.location?.trim() || null,
@@ -81,6 +89,60 @@ export async function createProspect(input: {
   });
 
   return prospect;
+}
+
+/**
+ * Lets the agency fix a prospect's website/name after a bad entry -- e.g. a
+ * typo'd domain that failed research, or a URL typed without a scheme that
+ * the scanner then rejected (createProspect's dedup-by-normalizedWebsite
+ * return-existing behavior means re-submitting the "add prospect" form with
+ * a corrected URL just hands back the same stuck record, with no way to
+ * actually correct it). Resets status back to "pending" and clears any
+ * failureReason so the corrected website can be researched again.
+ */
+export async function updateProspectWebsite(input: {
+  organizationId: string;
+  actorUserId: string;
+  prospectId: string;
+  businessWebsite: string;
+  businessName?: string;
+}) {
+  await requirePermission(input.organizationId, input.actorUserId, PERMISSIONS.PROSPECT_MANAGE);
+
+  const prospect = await prisma.prospect.findFirst({
+    where: { id: input.prospectId, organizationId: input.organizationId },
+  });
+  if (!prospect) throw new NotFoundError("Prospect not found in this organization");
+
+  const { url, normalizedWebsite } = parseWebsite(input.businessWebsite);
+
+  if (normalizedWebsite !== prospect.normalizedWebsite) {
+    const clash = await prisma.prospect.findUnique({
+      where: { organizationId_normalizedWebsite: { organizationId: input.organizationId, normalizedWebsite } },
+    });
+    if (clash) throw new ValidationError("Another prospect already uses this website");
+  }
+
+  const updated = await prisma.prospect.update({
+    where: { id: input.prospectId },
+    data: {
+      businessWebsite: url.toString(),
+      normalizedWebsite,
+      businessName: input.businessName?.trim() || prospect.businessName,
+      status: "pending",
+      failureReason: null,
+    },
+  });
+
+  await writeAuditLog({
+    organizationId: input.organizationId,
+    actorUserId: input.actorUserId,
+    action: "prospect.website_edited",
+    targetType: "Prospect",
+    targetId: updated.id,
+  });
+
+  return updated;
 }
 
 /** Scoped by organizationId — any member can view, same as listWorkspaces. */
