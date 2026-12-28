@@ -5,3 +5,4 @@ export * from "./facebook";
 export * from "./instagram";
 export * from "./x";
 export * from "./youtube";
+export * from "./osm";

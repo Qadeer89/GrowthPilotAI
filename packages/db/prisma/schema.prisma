@@ -54,6 +54,9 @@ model Organization {
   prospects         Prospect[]
   prospectAudits    ProspectAudit[]
   prospectOutreach  ProspectOutreach[]
+  marketScans           MarketScan[]
+  discoveredBusinesses  DiscoveredBusiness[]
+  matchCandidates       MatchCandidate[]
 }
 
 // System roles are seeded per organization at creation time (spec Section 3):
@@ -152,6 +155,7 @@ model Workspace {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   brands       Brand[]
   prospects    Prospect[]
+  marketScans  MarketScan[]
 
   @@unique([organizationId, slug])
 }
@@ -964,4 +968,100 @@ model AuditLog {
 
   @@index([organizationId])
   @@index([action])
+}
+
+// Market Discovery (free/public-sources-only PoC). One MarketScan is one
+// geography+niche query. `sourceRecords` on DiscoveredBusiness keeps every
+// contributing source's raw record verbatim (never transformed in place) so
+// provenance is never lost even after normalization/dedup.
+model MarketScan {
+  id                   String    @id @default(cuid())
+  organizationId       String
+  workspaceId          String
+  nicheKey             String
+  areaLabel            String
+  minLat               Float
+  minLon               Float
+  maxLat               Float
+  maxLon               Float
+  status               String    @default("pending") // pending | running | completed | failed
+  overpassRequestCount Int       @default(0)
+  cacheHit             Boolean   @default(false)
+  totalDiscovered      Int       @default(0)
+  failureReason        String?
+  createdByUserId      String
+  createdAt            DateTime  @default(now())
+  completedAt          DateTime?
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  businesses   DiscoveredBusiness[]
+
+  @@index([organizationId])
+  @@index([workspaceId])
+}
+
+// `phoneKnown`/`websiteKnown` are deliberately separate from the value being
+// null -- a missing OSM tag means "unknown", never "confirmed absent" (the
+// product must never silently treat a data gap as a fact). `verificationStatus`
+// is a ladder (discovered -> website_verified -> contact_verified ->
+// manually_confirmed), not a boolean, because "found by a source" and
+// "confirmed real" are different claims.
+model DiscoveredBusiness {
+  id                     String   @id @default(cuid())
+  marketScanId           String
+  organizationId         String
+  nicheKey               String
+  name                   String
+  normalizedName         String
+  address                String?
+  normalizedAddress      String?
+  phone                  String?
+  normalizedPhone        String?
+  phoneKnown             Boolean  @default(false)
+  website                String?
+  websiteDomain          String?
+  websiteKnown           Boolean  @default(false)
+  verificationStatus     String   @default("discovered") // discovered | website_verified | contact_verified | manually_confirmed
+  verificationFailureReason String? // why verification didn't reach website_verified (e.g. "HTTP 404", "blocked (403)", "connection failed") -- never blank when websiteKnown is true and status is still "discovered"
+  classificationEvidence String? // set only when an ambiguous source tag needed AI classification; cites what evidence was used
+  sourceRecords          Json // [{ sourceKey, sourceRecordId, fetchedAt, rawData }] -- full fidelity, never discarded
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  marketScan   MarketScan   @relation(fields: [marketScanId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([marketScanId])
+  @@index([organizationId])
+}
+
+// A partial dedup match (some signals agree, some conflict or are missing)
+// is never auto-merged -- it lands here for a human to confirm or reject.
+model MatchCandidate {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  businessAId        String
+  businessBId        String
+  matchedSignals     Json // which fields agreed: name/address/phone/websiteDomain
+  conflictingSignals Json // which fields were present on both but differed
+  status             String    @default("pending") // pending | confirmed_merge | rejected
+  reviewedByUserId   String?
+  reviewedAt         DateTime?
+  createdAt          DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+}
+
+// Persistent (not in-memory) cache of Overpass API responses, keyed by the
+// query's bounding box + tag set. Keeps repeat scans of the same area/niche
+// within the TTL from re-querying the shared public Overpass instance --
+// required by its fair-use policy, not optional.
+model OverpassCache {
+  id        String   @id @default(cuid())
+  cacheKey  String   @unique
+  response  Json
+  fetchedAt DateTime @default(now())
 }

@@ -11,3 +11,4 @@ export * from "./agent-planner";
 export * from "./analyst";
 export * from "./prospect-audit";
 export * from "./prospect-outreach";
+export * from "./market-discovery";
