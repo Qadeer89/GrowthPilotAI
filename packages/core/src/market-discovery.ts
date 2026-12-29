@@ -24,6 +24,12 @@ export const NICHE_TAG_MAPPINGS: Record<
     reliableTags: ["shop=hairdresser", "shop=barber"],
     ambiguousTags: [],
   },
+  dental: {
+    label: "Dental Clinics",
+    description: "A dental practice (general dentist, orthodontist, or other dental specialist)",
+    reliableTags: ["amenity=dentist"],
+    ambiguousTags: [],
+  },
 };
 
 const OVERPASS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;

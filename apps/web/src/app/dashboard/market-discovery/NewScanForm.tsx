@@ -3,9 +3,10 @@
 import { useActionState } from "react";
 import { startMarketScanAction, type ActionResult } from "./actions";
 
-// Only "barbershop" is wired up for the PoC (per the approved scope: prove
-// the pipeline on one niche before expanding to dental/HVAC/staffing).
-const NICHES = [{ key: "barbershop", label: "Barbershops" }];
+const NICHES = [
+  { key: "barbershop", label: "Barbershops" },
+  { key: "dental", label: "Dental Clinics" },
+];
 
 export function NewScanForm() {
   const [state, formAction, pending] = useActionState<ActionResult, FormData>(startMarketScanAction, undefined);
